@@ -223,7 +223,12 @@ Every order records who created it (`createdBy`, set server-side from
 the caller's account — a client cannot claim another staff member
 prepared an order). Order reads populate it as `{name, email}` so the
 invoice and the POS receipt can show "Prepared by". Orders created
-before this field existed have no value.
+before this field existed have no value. An order can also carry an
+optional customer name and phone number (`customerName`,
+`customerPhone`), recorded at sale time on back-office orders and POS
+sales; the orders table shows the name under the order number, the
+invoice and the POS receipt show both, and the orders search matches
+the customer name. Changing them logs an `order.updated` audit entry.
 
 ### Suppliers — `/api/suppliers`
 

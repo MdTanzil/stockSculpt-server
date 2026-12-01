@@ -36,6 +36,11 @@ const orderSchema = new mongoose.Schema({
   // invoice and the POS receipt as "Prepared by". Orders created before
   // this field existed have no value — the UI omits the line for them.
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+  // The customer who bought — optional, recorded at sale time.
+  // Orders created before these fields existed have empty values,
+  // and the UI omits the lines for them.
+  customerName: { type: String, trim: true, default: "" },
+  customerPhone: { type: String, trim: true, default: "" },
   createdAt: { type: Date, default: Date.now },
 });
 

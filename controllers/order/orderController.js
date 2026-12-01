@@ -6,7 +6,7 @@ const {
   restoreStock,
 } = require("../../utils/orderStock");
 const { findCallerShop, hasRole } = require("../../utils/shopAccess");
-const { logAudit, orderNumber } = require("../../utils/auditLog");
+const { logAudit, describeChanges, orderNumber } = require("../../utils/auditLog");
 
 // An order holds stock while it is not cancelled: creating one
 // decrements stock, cancelling restores it, deleting restores it, and
@@ -66,6 +66,9 @@ const createOrder = async (req, res) => {
       (sum, item) => sum + Number(item.quantity || 0),
       0
     );
+    const customerNote = order.customerName
+      ? `; customer ${order.customerName}`
+      : "";
     await logAudit({
       shop: shop._id,
       actor: req.user._id,
@@ -73,7 +76,7 @@ const createOrder = async (req, res) => {
       entityType: "order",
       entityId: order._id,
       entityName: orderNumber(order._id),
-      details: `${itemCount} item${itemCount === 1 ? "" : "s"}; total $${order.totalPrice}`,
+      details: `${itemCount} item${itemCount === 1 ? "" : "s"}; total $${order.totalPrice}${customerNote}`,
     });
     res.status(201).json(order);
   } catch (error) {
@@ -178,7 +181,12 @@ const updateOrder = async (req, res) => {
       new: true,
     });
     // One entry per save: a status change is the most informative, then
-    // an items change; a no-op save logs nothing.
+    // an items change, then a customer change; a no-op save logs nothing.
+    const customerChanged =
+      (req.body.customerName !== undefined &&
+        req.body.customerName !== order.customerName) ||
+      (req.body.customerPhone !== undefined &&
+        req.body.customerPhone !== order.customerPhone);
     if (newStatus !== order.orderStatus) {
       await logAudit({
         shop: order.shop,
@@ -198,6 +206,19 @@ const updateOrder = async (req, res) => {
         entityId: order._id,
         entityName: orderNumber(order._id),
         details: "Items changed",
+      });
+    } else if (customerChanged) {
+      await logAudit({
+        shop: order.shop,
+        actor: req.user._id,
+        action: "order.updated",
+        entityType: "order",
+        entityId: order._id,
+        entityName: orderNumber(order._id),
+        details: describeChanges(order, req.body, [
+          { key: "customerName", label: "Customer name" },
+          { key: "customerPhone", label: "Customer phone" },
+        ]),
       });
     }
     res.json(updated);
@@ -256,7 +277,7 @@ const createPOSSale = async (req, res) => {
       return res.status(403).json({ message: "Viewers cannot make sales." });
     }
 
-    const { items, paymentMethod } = req.body;
+    const { items, paymentMethod, customerName, customerPhone } = req.body;
     if (!["cash", "card"].includes(paymentMethod)) {
       return res
         .status(400)
@@ -294,6 +315,8 @@ const createPOSSale = async (req, res) => {
       orderStatus: "completed",
       paymentMethod,
       source: "pos",
+      customerName: customerName || "",
+      customerPhone: customerPhone || "",
       createdBy: req.user._id,
     });
     await order.save();
@@ -301,6 +324,9 @@ const createPOSSale = async (req, res) => {
       (sum, { quantity }) => sum + Number(quantity || 0),
       0
     );
+    const customerNote = order.customerName
+      ? `; customer ${order.customerName}`
+      : "";
     await logAudit({
       shop: shop._id,
       actor: req.user._id,
@@ -308,7 +334,7 @@ const createPOSSale = async (req, res) => {
       entityType: "order",
       entityId: order._id,
       entityName: orderNumber(order._id),
-      details: `${itemCount} item${itemCount === 1 ? "" : "s"}; total $${totalPrice} (${paymentMethod})`,
+      details: `${itemCount} item${itemCount === 1 ? "" : "s"}; total $${totalPrice} (${paymentMethod})${customerNote}`,
     });
     const populated = await Order.findById(order._id)
       .populate("shop")

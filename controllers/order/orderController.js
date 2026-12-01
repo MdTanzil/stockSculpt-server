@@ -208,6 +208,9 @@ const updateOrder = async (req, res) => {
         details: "Items changed",
       });
     } else if (customerChanged) {
+      // Compare against the stored update, not the request body —
+      // a field the request did not send keeps its old value, so
+      // comparing with req.body would report it as cleared.
       await logAudit({
         shop: order.shop,
         actor: req.user._id,
@@ -215,7 +218,7 @@ const updateOrder = async (req, res) => {
         entityType: "order",
         entityId: order._id,
         entityName: orderNumber(order._id),
-        details: describeChanges(order, req.body, [
+        details: describeChanges(order, updated, [
           { key: "customerName", label: "Customer name" },
           { key: "customerPhone", label: "Customer phone" },
         ]),

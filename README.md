@@ -229,6 +229,11 @@ optional customer name and phone number (`customerName`,
 sales; the orders table shows the name under the order number, the
 invoice and the POS receipt show both, and the orders search matches
 the customer name. Changing them logs an `order.updated` audit entry.
+`GET /api/shop/:id/customers` (any team member) groups the shop's
+orders by customer — by phone when one is recorded, else by name —
+and returns each customer's order count, total spent on completed
+orders, last order date and order ids, plus a count of orders with no
+customer recorded.
 
 ### Suppliers — `/api/suppliers`
 

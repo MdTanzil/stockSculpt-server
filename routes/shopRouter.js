@@ -14,6 +14,9 @@ const {
 const {
   getAuditLogs,
 } = require("../controllers/auditLog/auditLogController");
+const {
+  getShopCustomers,
+} = require("../controllers/customer/customerController");
 const { authenticateUser } = require("../middlewares/authMiddleware");
 const { requireShopRole } = require("../middlewares/shopRole");
 const { authorizeRoles } = require("../middlewares/roleMiddleware");
@@ -48,5 +51,11 @@ router.get(
   requireShopRole("viewer"),
   getAuditLogs
 ); // Get a shop's audit log (any team member)
+router.get(
+  "/:id/customers",
+  authenticateUser,
+  requireShopRole("viewer"),
+  getShopCustomers
+); // Get a shop's customers, grouped from its orders (any team member)
 
 module.exports = router;

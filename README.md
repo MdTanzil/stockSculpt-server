@@ -153,7 +153,7 @@ enforced in `middlewares/shopRole.js` (`requireShopRole` /
 | Method & path | Auth | Purpose |
 |---|---|---|
 | `POST /api/products` | Staff+ | Create a product |
-| `POST /api/products/import` | Staff+ | Bulk import products from a parsed CSV: `{ rows: [{ name, price, discountPrice, stock, category, barcode, description, row }] }` — each row is validated with the same rules as single creation (a bad row is reported, not fatal); returns 201 with `{ created, errors: [{ row, name, error }] }` when at least one product was created, else 400. At most 500 rows per file; the plan limit is checked for the whole batch first (a batch that would exceed it is refused with `PRODUCT_LIMIT_REACHED`); one `product.imported` audit entry summarises the import |
+| `POST /api/products/import` | Staff+ | Bulk import products from a parsed CSV: `{ rows: [{ name, price, discountPrice, stock, category, barcode, expiryDate, description, row }] }` — each row is validated with the same rules as single creation (a bad row is reported, not fatal); returns 201 with `{ created, errors: [{ row, name, error }] }` when at least one product was created, else 400. At most 500 rows per file; the plan limit is checked for the whole batch first (a batch that would exceed it is refused with `PRODUCT_LIMIT_REACHED`); one `product.imported` audit entry summarises the import |
 | `GET /api/products` | User | List products |
 | `GET /api/products/barcode/:code` | User | Find a product in the caller's shop by barcode (404 if none) |
 | `GET /api/products/:id` | User | Get one product |
@@ -181,6 +181,27 @@ effective price (`utils/effectivePrice.js`; the client mirrors the
 rule in `src/utils/productPrice.js`). A discount price must be 0 or
 more and below the regular price, otherwise creating or updating the
 product returns 400; sending an empty discount price clears it.
+
+Products also have optional stock `batches` for expiry tracking: the
+same product arrives in different cartons with different expiry dates,
+so expiry lives on batches (`{ quantity, expiryDate, receivedAt }`),
+not on the product. Batch tracking is optional — a product with no
+batches behaves exactly as before. When batches exist their quantities
+sum to `stock`, and every stock-moving path maintains that
+(`utils/batches.js`): creating/updating with batches sets `stock` to
+the batch total (an empty list turns tracking off), a direct stock
+edit reconciles the batches (extra stock to the undated batch, missing
+stock off FEFO-style), order/POS deductions come off the batches FEFO
+(earliest expiry first, undated batches last), cancelling/deleting an
+order returns units to the earliest-expiry batch, and receiving a
+purchase order adds a batch. Expiry dates are sent as `YYYY-MM-DD` and
+stored at UTC noon of that day so the calendar date reads the same in
+every timezone; a past date is accepted on purpose (expired stock is
+what the badge exists to surface) and an invalid date returns 400. The
+client badges a product by its nearest batch expiry (expiring within
+30 days, or expired), filters on it, and the dashboard counts batches
+expiring within 30 days. The CSV import accepts an `expiryDate` column:
+the whole row becomes one batch.
 Indexes are created explicitly at startup (`db/index.js` runs
 `createIndexes()` for every model after connecting) rather than relying
 on Mongoose's background auto-indexing, whose failures are silent.
@@ -261,7 +282,9 @@ from draft/ordered. The total cost is always computed server-side from the
 line items (quantity × unit cost). Receiving is only possible from
 `ordered`, so stock can never be added twice; items whose product was
 deleted are skipped and reported in the response. Received and canceled
-orders cannot be edited.
+orders cannot be edited. A line item may carry an `expiryDate`
+(`YYYY-MM-DD`): on receive, that quantity arrives as a dated stock
+batch on the product (see Products above).
 
 ### Reports — `/api/reports`
 

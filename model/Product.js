@@ -23,6 +23,22 @@ const productSchema = new mongoose.Schema({
   // always finds one product. Clear it by sending an empty string
   // (see controller).
   barcode: { type: String, trim: true },
+  // Optional stock batches (lots) for expiry tracking: the same
+  // product arrives in different cartons with different expiry
+  // dates, so expiry lives here, not on the product. Batch tracking
+  // is optional — a product with no batches behaves exactly as
+  // before. When batches exist their quantities sum to `stock`;
+  // every stock-moving path maintains that (see utils/batches.js:
+  // FEFO deduction on sales, batch added on PO receive, reconcile on
+  // direct stock edits). Expiry dates are stored at UTC noon of the
+  // chosen calendar day so they read the same in every timezone.
+  batches: [
+    {
+      quantity: { type: Number, required: true, min: 0 },
+      expiryDate: { type: Date },
+      receivedAt: { type: Date, default: Date.now },
+    },
+  ],
   createdAt: { type: Date, default: Date.now },
 });
 

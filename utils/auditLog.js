@@ -31,19 +31,25 @@ const logAudit = async ({
 // Describe what changed between two versions of a document, for the
 // fields the caller cares about. Returns "" when nothing listed
 // changed. Each changed field renders as "Label old → new" (money
-// fields get a $ prefix; missing values show as "—").
+// fields get a $ prefix, date fields render as YYYY-MM-DD, missing
+// values show as "—").
 const describeChanges = (before, after, fields) => {
   const parts = [];
-  for (const { key, label, money } of fields) {
+  for (const { key, label, money, date } of fields) {
     const oldValue = before?.[key];
     const newValue = after?.[key];
     if (String(oldValue ?? "") === String(newValue ?? "")) continue;
-    const show = (value) =>
-      value === undefined || value === null || value === ""
-        ? "—"
-        : money
-          ? `$${value}`
-          : String(value);
+    const show = (value) => {
+      if (value === undefined || value === null || value === "") return "—";
+      if (money) return `$${value}`;
+      if (date) {
+        const parsed = new Date(value);
+        return Number.isNaN(parsed.getTime())
+          ? String(value)
+          : parsed.toISOString().slice(0, 10);
+      }
+      return String(value);
+    };
     parts.push(`${label} ${show(oldValue)} → ${show(newValue)}`);
   }
   return parts.join("; ");

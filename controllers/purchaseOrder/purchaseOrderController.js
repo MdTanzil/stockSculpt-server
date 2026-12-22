@@ -3,6 +3,11 @@ const PurchaseOrder = require("../../model/PurchaseOrder");
 const Supplier = require("../../model/Supplier");
 const { findCallerShop, hasRole } = require("../../utils/shopAccess");
 const { logAudit, orderNumber } = require("../../utils/auditLog");
+const {
+  parseExpiryDate,
+  expiryError,
+  addToBatches,
+} = require("../../utils/batches");
 
 const round2 = (value) => Math.round(value * 100) / 100;
 
@@ -28,7 +33,12 @@ const validateItems = async (items, shopId) => {
     if (!product || product.shop.toString() !== shopId.toString()) {
       throw new Error("One of the products was not found in your shop.");
     }
-    cleanItems.push({ product: product._id, quantity, unitCost });
+    const badExpiry = expiryError(item.expiryDate);
+    if (badExpiry) throw new Error(badExpiry);
+    const cleanItem = { product: product._id, quantity, unitCost };
+    const expiryDate = parseExpiryDate(item.expiryDate);
+    if (expiryDate) cleanItem.expiryDate = expiryDate;
+    cleanItems.push(cleanItem);
     totalCost += quantity * unitCost;
   }
   return { cleanItems, totalCost: round2(totalCost) };
@@ -227,7 +237,22 @@ const receivePurchaseOrder = async (req, res) => {
         skippedItems.push(item.product);
         continue;
       }
-      product.stock = (Number(product.stock) || 0) + item.quantity;
+      const stockBefore = Number(product.stock) || 0;
+      product.stock = stockBefore + item.quantity;
+      // Batch tracking: a line with an expiry date arrives as a
+      // dated batch. If that starts batch tracking for a product
+      // with untracked stock already on the shelf, the older stock
+      // becomes an undated batch first, so batch quantities still
+      // sum to stock. Without a date, batch-tracked products get
+      // the units in their undated batch for the same reason.
+      if (item.expiryDate) {
+        if (!product.batches?.length && stockBefore > 0) {
+          addToBatches(product.batches, stockBefore, null);
+        }
+        addToBatches(product.batches, item.quantity, item.expiryDate);
+      } else if (product.batches?.length > 0) {
+        addToBatches(product.batches, item.quantity, null);
+      }
       await product.save();
     }
 

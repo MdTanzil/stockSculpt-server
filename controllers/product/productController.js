@@ -6,6 +6,14 @@ const {
   logAudit,
   describeChanges,
 } = require("../../utils/auditLog");
+const {
+  parseExpiryDate,
+  expiryError,
+  expiryDateOnly,
+  normalizeBatches,
+  batchesTotal,
+  reconcileBatches,
+} = require("../../utils/batches");
 
 // Bulk import limits: a file can carry at most this many rows, so one
 // import cannot run a serverless function into its timeout.
@@ -105,6 +113,20 @@ const createProduct = async (req, res) => {
       return res.status(400).json({ error: badThreshold });
     }
 
+    // Optional stock batches for expiry tracking. When batches are
+    // given, stock is their total — the batches are the quantity
+    // breakdown, so the two can never disagree.
+    if (req.body.batches !== undefined) {
+      const { batches, error: batchError } = normalizeBatches(
+        req.body.batches
+      );
+      if (batchError) {
+        return res.status(400).json({ error: batchError });
+      }
+      req.body.batches = batches;
+      if (batches.length > 0) req.body.stock = batchesTotal(batches);
+    }
+
     // Create product
     const product = new Product({
       ...req.body,
@@ -119,7 +141,11 @@ const createProduct = async (req, res) => {
       entityType: "product",
       entityId: product._id,
       entityName: product.name,
-      details: `Price $${product.price}; stock ${product.stock}`,
+      details:
+        `Price $${product.price}; stock ${product.stock}` +
+        (product.batches?.length
+          ? `; ${product.batches.length} batch${product.batches.length === 1 ? "" : "es"}`
+          : ""),
     });
     res.status(201).json(product);
   } catch (error) {
@@ -146,6 +172,7 @@ const validateImportRow = (row) => {
   const thresholdRaw = text(row.lowStockThreshold);
   const category = text(row.category);
   const barcode = text(row.barcode);
+  const expiryRaw = text(row.expiryDate);
   const description = text(row.description);
 
   if (
@@ -156,6 +183,7 @@ const validateImportRow = (row) => {
     !thresholdRaw &&
     !category &&
     !barcode &&
+    !expiryRaw &&
     !description
   ) {
     return { skip: true };
@@ -178,12 +206,20 @@ const validateImportRow = (row) => {
     thresholdRaw === "" ? undefined : thresholdRaw
   );
   if (badThreshold) return { error: badThreshold };
+  const badExpiry = expiryError(expiryRaw === "" ? undefined : expiryRaw);
+  if (badExpiry) return { error: badExpiry };
 
   const product = { name, price, stock };
   if (discountRaw !== "") product.discountPrice = Number(discountRaw);
   if (thresholdRaw !== "") product.lowStockThreshold = Number(thresholdRaw);
   if (category) product.category = category;
   if (barcode) product.barcode = barcode;
+  // One expiry date in the file means the whole row is one batch.
+  if (expiryRaw !== "" && stock > 0) {
+    product.batches = [
+      { quantity: stock, expiryDate: parseExpiryDate(expiryRaw) },
+    ];
+  }
   if (description) product.description = description;
   return { product };
 };
@@ -363,6 +399,51 @@ const updateProduct = async (req, res) => {
     // after this update (the new price, or the stored one).
     const existing = await Product.findById(req.params.id);
     if (!existing) return res.status(404).json({ error: "Product not found" });
+    // Stock batches: when the client sends batches, they replace the
+    // stored ones and stock becomes their total (an empty list turns
+    // batch tracking off, stock stays as sent). When the client sends
+    // only a new stock figure for a batch-tracked product (e.g. the
+    // Scan page stock adjuster), reconcile the batches to match:
+    // extra stock lands in the undated batch, missing stock comes
+    // off FEFO-style.
+    let batchesNote = "";
+    if (updates.batches !== undefined) {
+      const { batches, error: batchError } = normalizeBatches(
+        updates.batches
+      );
+      if (batchError) {
+        return res.status(400).json({ error: batchError });
+      }
+      updates.batches = batches;
+      if (batches.length > 0) updates.stock = batchesTotal(batches);
+      const before = (existing.batches || []).map((batch) => [
+        batch.quantity,
+        expiryDateOnly(batch.expiryDate),
+      ]);
+      const after = batches.map((batch) => [
+        batch.quantity,
+        expiryDateOnly(batch.expiryDate),
+      ]);
+      if (JSON.stringify(before) !== JSON.stringify(after)) {
+        batchesNote =
+          batches.length > 0
+            ? `Batches ${batches.length} (total ${batchesTotal(batches)})`
+            : "Batches cleared";
+      }
+    } else if (
+      updates.stock !== undefined &&
+      existing.batches?.length > 0 &&
+      Number.isFinite(Number(updates.stock)) &&
+      Number(updates.stock) >= 0
+    ) {
+      const reconciled = existing.batches.map((batch) => ({
+        quantity: batch.quantity,
+        expiryDate: batch.expiryDate,
+        receivedAt: batch.receivedAt,
+      }));
+      reconcileBatches(reconciled, Number(updates.stock));
+      updates.batches = reconciled;
+    }
     const nextPrice =
       updates.price !== undefined ? updates.price : existing.price;
     const nextDiscount =
@@ -386,15 +467,20 @@ const updateProduct = async (req, res) => {
       entityId: product._id,
       entityName: product.name,
       details:
-        describeChanges(existing, product, [
-          { key: "name", label: "Name" },
-          { key: "price", label: "Price", money: true },
-          { key: "discountPrice", label: "Discount price", money: true },
-          { key: "stock", label: "Stock" },
-          { key: "lowStockThreshold", label: "Low stock at" },
-          { key: "category", label: "Category" },
-          { key: "barcode", label: "Barcode" },
-        ]) || "Updated",
+        [
+          describeChanges(existing, product, [
+            { key: "name", label: "Name" },
+            { key: "price", label: "Price", money: true },
+            { key: "discountPrice", label: "Discount price", money: true },
+            { key: "stock", label: "Stock" },
+            { key: "lowStockThreshold", label: "Low stock at" },
+            { key: "category", label: "Category" },
+            { key: "barcode", label: "Barcode" },
+          ]),
+          batchesNote,
+        ]
+          .filter(Boolean)
+          .join("; ") || "Updated",
     });
     res.json(product);
   } catch (error) {

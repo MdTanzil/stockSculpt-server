@@ -16,6 +16,12 @@ const purchaseOrderSchema = new mongoose.Schema({
       },
       quantity: { type: Number, required: true, min: 1 },
       unitCost: { type: Number, required: true, min: 0 },
+      // Optional expiry date of this carton/lot. On receive it
+      // becomes a dated stock batch on the product (see
+      // utils/batches.js); without one the received stock lands in
+      // the product's undated batch when the product is
+      // batch-tracked.
+      expiryDate: { type: Date },
     },
   ],
   totalCost: { type: Number, required: true },

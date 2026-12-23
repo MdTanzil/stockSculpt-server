@@ -17,6 +17,9 @@ const {
 const {
   getShopCustomers,
 } = require("../controllers/customer/customerController");
+const {
+  getCustomerLoyalty,
+} = require("../controllers/loyalty/loyaltyController");
 const { authenticateUser } = require("../middlewares/authMiddleware");
 const { requireShopRole } = require("../middlewares/shopRole");
 const { authorizeRoles } = require("../middlewares/roleMiddleware");
@@ -57,5 +60,11 @@ router.get(
   requireShopRole("viewer"),
   getShopCustomers
 ); // Get a shop's customers, grouped from its orders (any team member)
+router.get(
+  "/:id/loyalty/:phone",
+  authenticateUser,
+  requireShopRole("viewer"),
+  getCustomerLoyalty
+); // A customer's loyalty points balance by phone (any team member)
 
 module.exports = router;

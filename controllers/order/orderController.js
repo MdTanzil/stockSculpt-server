@@ -7,6 +7,34 @@ const {
 } = require("../../utils/orderStock");
 const { findCallerShop, hasRole } = require("../../utils/shopAccess");
 const { logAudit, describeChanges, orderNumber } = require("../../utils/auditLog");
+const {
+  normalizePhone,
+  redeemPlan,
+  getBalance,
+  earnForOrder,
+  redeemForOrder,
+  reverseOrderLoyalty,
+} = require("../../utils/loyalty");
+
+// Loyalty fields are server-computed — never trust them from a client.
+const stripLoyaltyFields = (body) => {
+  const clean = { ...body };
+  delete clean.loyaltyDiscount;
+  delete clean.pointsRedeemed;
+  delete clean.pointsEarned;
+  delete clean.loyaltyCredited;
+  delete clean.pointsToRedeem;
+  return clean;
+};
+
+// Credit a completed order's earned points once.
+const creditLoyalty = async (order) => {
+  if (order.loyaltyCredited) return;
+  const earned = await earnForOrder(order);
+  order.pointsEarned = earned;
+  order.loyaltyCredited = true;
+  await order.save();
+};
 
 // An order holds stock while it is not cancelled: creating one
 // decrements stock, cancelling restores it, deleting restores it, and
@@ -50,7 +78,7 @@ const createOrder = async (req, res) => {
     // it. createdBy is set server-side, after the spread, so a client
     // cannot claim another staff member prepared the order.
     const order = new Order({
-      ...req.body,
+      ...stripLoyaltyFields(req.body),
       shop: shop._id,
       createdBy: req.user._id,
     });
@@ -62,6 +90,7 @@ const createOrder = async (req, res) => {
     }
 
     await order.save();
+    if (order.orderStatus === "completed") await creditLoyalty(order);
     const itemCount = order.products.reduce(
       (sum, item) => sum + Number(item.quantity || 0),
       0
@@ -177,9 +206,25 @@ const updateOrder = async (req, res) => {
     }
     // Cancelled before and after: no stock moves.
 
-    const updated = await Order.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-    });
+    const updated = await Order.findByIdAndUpdate(
+      req.params.id,
+      stripLoyaltyFields(req.body),
+      { new: true }
+    );
+    // Loyalty follows the completed state: completing credits the
+    // earned points, cancelling a completed order reverses both the
+    // earn and any redemption it made.
+    if (newStatus === "completed" && order.orderStatus !== "completed") {
+      await creditLoyalty(updated);
+    } else if (
+      newStatus === "canceled" &&
+      order.orderStatus === "completed"
+    ) {
+      await reverseOrderLoyalty(order);
+      updated.loyaltyCredited = false;
+      updated.pointsEarned = 0;
+      await updated.save();
+    }
     // One entry per save: a status change is the most informative, then
     // an items change, then a customer change; a no-op save logs nothing.
     const customerChanged =
@@ -245,6 +290,9 @@ const deleteOrder = async (req, res) => {
         }))
       );
     }
+    if (order.orderStatus === "completed") {
+      await reverseOrderLoyalty(order);
+    }
     await Order.findByIdAndDelete(req.params.id);
     const itemCount = order.products.reduce(
       (sum, item) => sum + Number(item.quantity || 0),
@@ -280,7 +328,8 @@ const createPOSSale = async (req, res) => {
       return res.status(403).json({ message: "Viewers cannot make sales." });
     }
 
-    const { items, paymentMethod, customerName, customerPhone } = req.body;
+    const { items, paymentMethod, customerName, customerPhone, pointsToRedeem } =
+      req.body;
     if (!["cash", "card"].includes(paymentMethod)) {
       return res
         .status(400)
@@ -296,7 +345,7 @@ const createPOSSale = async (req, res) => {
     if (error) return res.status(400).json({ error });
 
     // Discounted products sell at the discount price.
-    const totalPrice =
+    const subtotal =
       Math.round(
         lines.reduce(
           (sum, { product, quantity }) =>
@@ -305,8 +354,28 @@ const createPOSSale = async (req, res) => {
         ) * 100
       ) / 100;
 
-    const stockError = await decrementStock(lines);
-    if (stockError) return res.status(400).json({ error: stockError });
+    // Loyalty redemption: whole blocks of 100 points for 75 off,
+    // validated against the customer's live balance before anything
+    // moves. The payable total is what remains after the discount.
+    let loyaltyDiscount = 0;
+    let redeemedPoints = 0;
+    if (Number(pointsToRedeem) > 0) {
+      if (!normalizePhone(customerPhone)) {
+        return res.status(400).json({
+          error: "A customer phone number is needed to redeem points.",
+        });
+      }
+      const { balance } = await getBalance(shop._id, customerPhone);
+      const plan = redeemPlan({
+        points: pointsToRedeem,
+        balance,
+        billTotal: subtotal,
+      });
+      if (plan.error) return res.status(400).json({ error: plan.error });
+      redeemedPoints = plan.points;
+      loyaltyDiscount = plan.discount;
+    }
+    const totalPrice = Math.round((subtotal - loyaltyDiscount) * 100) / 100;
 
     const order = new Order({
       shop: shop._id,
@@ -315,6 +384,8 @@ const createPOSSale = async (req, res) => {
         quantity,
       })),
       totalPrice,
+      loyaltyDiscount,
+      pointsRedeemed: redeemedPoints,
       orderStatus: "completed",
       paymentMethod,
       source: "pos",
@@ -322,7 +393,28 @@ const createPOSSale = async (req, res) => {
       customerPhone: customerPhone || "",
       createdBy: req.user._id,
     });
+
+    // Deduct the points first (the order id already exists on the
+    // unsaved document); if stock then fails, put them back.
+    if (redeemedPoints > 0) {
+      const redeemed = await redeemForOrder({
+        shop: shop._id,
+        phone: customerPhone,
+        points: redeemedPoints,
+        orderId: order._id,
+      });
+      if (redeemed.error)
+        return res.status(400).json({ error: redeemed.error });
+    }
+
+    const stockError = await decrementStock(lines);
+    if (stockError) {
+      if (redeemedPoints > 0) await reverseOrderLoyalty(order);
+      return res.status(400).json({ error: stockError });
+    }
+
     await order.save();
+    await creditLoyalty(order);
     const itemCount = lines.reduce(
       (sum, { quantity }) => sum + Number(quantity || 0),
       0
@@ -337,13 +429,27 @@ const createPOSSale = async (req, res) => {
       entityType: "order",
       entityId: order._id,
       entityName: orderNumber(order._id),
-      details: `${itemCount} item${itemCount === 1 ? "" : "s"}; total $${totalPrice} (${paymentMethod})${customerNote}`,
+      details: `${itemCount} item${itemCount === 1 ? "" : "s"}; total $${totalPrice} (${paymentMethod})${customerNote}${
+        redeemedPoints > 0
+          ? `; redeemed ${redeemedPoints} points (-$${loyaltyDiscount})`
+          : ""
+      }${order.pointsEarned > 0 ? `; earned ${order.pointsEarned} points` : ""}`,
     });
     const populated = await Order.findById(order._id)
       .populate("shop")
       .populate("products.product")
       .populate("createdBy", "name email");
-    res.status(201).json(populated);
+    const result = populated.toObject();
+    if (normalizePhone(customerPhone)) {
+      const { balance } = await getBalance(shop._id, customerPhone);
+      result.loyalty = {
+        earned: order.pointsEarned,
+        redeemed: redeemedPoints,
+        discount: loyaltyDiscount,
+        balance,
+      };
+    }
+    res.status(201).json(result);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

@@ -256,6 +256,21 @@ and returns each customer's order count, total spent on completed
 orders, last order date and order ids, plus a count of orders with no
 customer recorded.
 
+**Loyalty points** (`utils/loyalty.js`, ledger in `model/LoyaltyEntry.js`):
+a completed order with a customer phone earns 1 point per full 100 of
+its paid total. Points expire one year after earning. A POS sale may
+send `pointsToRedeem` — whole blocks of 100 points for 75 off each
+(minimum 100, never more than the bill or the balance); the discount
+is deducted server-side, `totalPrice` is the payable amount, and the
+response carries a `loyalty` summary (earned, redeemed, discount,
+balance). Redeeming spends earliest-expiring points first.
+Cancelling or deleting a completed order restores its redeemed
+points and claws back its unspent earned points.
+`GET /api/shop/:id/loyalty/:phone` (any team member) returns a
+customer's balance, points expiring within 30 days, and recent
+ledger entries. Phone numbers are normalized (BD numbers fold to
+`01XXXXXXXXX`) so format differences hit the same account.
+
 ### Suppliers — `/api/suppliers`
 
 | Method & path | Auth | Purpose |

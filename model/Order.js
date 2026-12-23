@@ -41,6 +41,15 @@ const orderSchema = new mongoose.Schema({
   // and the UI omits the lines for them.
   customerName: { type: String, trim: true, default: "" },
   customerPhone: { type: String, trim: true, default: "" },
+  // Loyalty points (utils/loyalty.js): discount taken by redeeming
+  // points at sale time, and the points this order redeemed/earned.
+  // totalPrice is the amount actually payable (after the discount).
+  loyaltyDiscount: { type: Number, default: 0 },
+  pointsRedeemed: { type: Number, default: 0 },
+  pointsEarned: { type: Number, default: 0 },
+  // True while this order's earned points are credited — guards
+  // against double-earning across status changes.
+  loyaltyCredited: { type: Boolean, default: false },
   createdAt: { type: Date, default: Date.now },
 });
 

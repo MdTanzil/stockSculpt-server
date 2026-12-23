@@ -91,6 +91,33 @@ const getBalance = async (shop, phone) => {
   };
 };
 
+// Balances for every phone in a shop at once (Customers page):
+// { [normalizedPhone]: { balance, expiringSoon, nextExpiry } }.
+const getBalancesByPhone = async (shop) => {
+  const entries = await LoyaltyEntry.find({
+    shop,
+    type: "earn",
+    remaining: { $gt: 0 },
+    expiresAt: { $gt: new Date() },
+  }).sort({ expiresAt: 1, createdAt: 1 });
+  const soonLimit = Date.now() + 30 * 24 * 60 * 60 * 1000;
+  const byPhone = {};
+  for (const entry of entries) {
+    const row =
+      byPhone[entry.phone] ||
+      (byPhone[entry.phone] = {
+        balance: 0,
+        expiringSoon: 0,
+        nextExpiry: entry.expiresAt,
+      });
+    row.balance += entry.remaining;
+    if (entry.expiresAt.getTime() <= soonLimit) {
+      row.expiringSoon += entry.remaining;
+    }
+  }
+  return byPhone;
+};
+
 // Credit the points a completed order earns. No phone or under the
 // earn threshold means no entry. Returns the points earned.
 const earnForOrder = async (order) => {
@@ -211,6 +238,7 @@ module.exports = {
   redeemPlan,
   expiryFrom,
   getBalance,
+  getBalancesByPhone,
   earnForOrder,
   redeemForOrder,
   reverseOrderLoyalty,

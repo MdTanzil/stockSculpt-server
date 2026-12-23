@@ -1,6 +1,9 @@
 const allowedOrigins = [
   "http://localhost:5173", // Local frontend
   "https://stocksculpt.web.app", // Production frontend (Replace this)
+  "http://tauri.localhost", // Desktop POS app (Tauri on Windows)
+  "https://tauri.localhost", // Desktop POS app (Tauri, https scheme)
+  "tauri://localhost", // Desktop POS app (Tauri on macOS/Linux)
 ];
 
 const corsOptions = {

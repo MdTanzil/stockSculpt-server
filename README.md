@@ -256,7 +256,13 @@ and returns each customer's order count, total spent on completed
 orders, last order date and order ids, plus a count of orders with no
 customer recorded. Each customer also carries their loyalty points
 balance (`loyaltyPoints`, `pointsExpiringSoon`, `pointsNextExpiry`),
-matched by normalized phone number.
+matched by normalized phone number. `POST /api/shop/:id/customer`
+(staff+) registers a customer at the counter with a name and a valid
+Bangladeshi mobile number (01[3-9] + 8 digits; +880 spellings fold to
+the same record, and re-registering returns the existing customer).
+Registered customers merge into the customers list even before their
+first order. `DELETE /api/shop/:id/customer/:customerId` (manager+)
+removes the registration record only — orders and points stay.
 
 **Loyalty points** (`utils/loyalty.js`, ledger in `model/LoyaltyEntry.js`):
 a completed order with a customer phone earns 1 point per full 100 of

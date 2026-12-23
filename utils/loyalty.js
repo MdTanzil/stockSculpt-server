@@ -1,4 +1,5 @@
 const LoyaltyEntry = require("../model/LoyaltyEntry");
+const Order = require("../model/Order");
 
 // Customer loyalty points, supershop style (rules set by the owner):
 // - Earn 1 point for every full 100 of a completed order's paid total
@@ -166,6 +167,15 @@ const reverseOrderLoyalty = async (order) => {
   });
   if (redeemEntry) {
     for (const allocation of redeemEntry.allocations) {
+      // Only restore points whose earn still stands: if the order
+      // that earned them was itself cancelled/deleted, its points
+      // were clawed back and must not resurrect here.
+      const earnEntry = await LoyaltyEntry.findById(allocation.entry);
+      if (!earnEntry) continue;
+      const earnOrder = earnEntry.order
+        ? await Order.findById(earnEntry.order).select("orderStatus")
+        : null;
+      if (!earnOrder || earnOrder.orderStatus !== "completed") continue;
       await LoyaltyEntry.updateOne(
         { _id: allocation.entry },
         { $inc: { remaining: allocation.points } }

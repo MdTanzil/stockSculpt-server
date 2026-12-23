@@ -16,6 +16,7 @@ const {
 } = require("../controllers/auditLog/auditLogController");
 const {
   getShopCustomers,
+  createShopCustomer,
 } = require("../controllers/customer/customerController");
 const {
   getCustomerLoyalty,
@@ -60,6 +61,12 @@ router.get(
   requireShopRole("viewer"),
   getShopCustomers
 ); // Get a shop's customers, grouped from its orders (any team member)
+router.post(
+  "/:id/customer",
+  authenticateUser,
+  requireShopRole("staff"),
+  createShopCustomer
+); // Register a customer at the counter: name + valid BD phone (staff+)
 router.get(
   "/:id/loyalty/:phone",
   authenticateUser,

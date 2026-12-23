@@ -35,6 +35,10 @@ const normalizePhone = (phone) => {
   return digits.length >= 6 ? digits : "";
 };
 
+// A valid Bangladeshi mobile number after normalization:
+// 01[3-9] followed by 8 digits (01712345678).
+const isValidBdPhone = (phone) => /^01[3-9]\d{8}$/.test(normalizePhone(phone));
+
 const pointsForAmount = (amount) =>
   Math.max(0, Math.floor((Number(amount) || 0) / EARN_PER));
 
@@ -234,6 +238,7 @@ module.exports = {
   REDEEM_VALUE,
   EXPIRY_DAYS,
   normalizePhone,
+  isValidBdPhone,
   pointsForAmount,
   redeemPlan,
   expiryFrom,

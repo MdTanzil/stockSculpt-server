@@ -125,4 +125,31 @@ const createShopCustomer = async (req, res) => {
   }
 };
 
-module.exports = { getShopCustomers, createShopCustomer };
+// Remove a registered customer record (manager+). Orders and loyalty
+// points are untouched — they belong to the phone number, and the
+// customer still appears in the list from their orders.
+const deleteShopCustomer = async (req, res) => {
+  try {
+    const deleted = await Customer.findOneAndDelete({
+      _id: req.params.customerId,
+      shop: req.params.id,
+    });
+    if (!deleted) {
+      return res.status(404).json({ error: "Customer not found." });
+    }
+    await logAudit({
+      shop: req.params.id,
+      actor: req.user._id,
+      action: "customer.deleted",
+      entityType: "customer",
+      entityId: deleted._id,
+      entityName: deleted.name,
+      details: `Registered customer ${deleted.name} (${deleted.phone}) removed`,
+    });
+    res.json({ message: "Customer removed." });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+module.exports = { getShopCustomers, createShopCustomer, deleteShopCustomer };

@@ -17,6 +17,7 @@ const {
 const {
   getShopCustomers,
   createShopCustomer,
+  deleteShopCustomer,
 } = require("../controllers/customer/customerController");
 const {
   getCustomerLoyalty,
@@ -67,6 +68,12 @@ router.post(
   requireShopRole("staff"),
   createShopCustomer
 ); // Register a customer at the counter: name + valid BD phone (staff+)
+router.delete(
+  "/:id/customer/:customerId",
+  authenticateUser,
+  requireShopRole("manager"),
+  deleteShopCustomer
+); // Remove a registered customer record (manager+)
 router.get(
   "/:id/loyalty/:phone",
   authenticateUser,

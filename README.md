@@ -254,7 +254,9 @@ the customer name. Changing them logs an `order.updated` audit entry.
 orders by customer — by phone when one is recorded, else by name —
 and returns each customer's order count, total spent on completed
 orders, last order date and order ids, plus a count of orders with no
-customer recorded.
+customer recorded. Each customer also carries their loyalty points
+balance (`loyaltyPoints`, `pointsExpiringSoon`, `pointsNextExpiry`),
+matched by normalized phone number.
 
 **Loyalty points** (`utils/loyalty.js`, ledger in `model/LoyaltyEntry.js`):
 a completed order with a customer phone earns 1 point per full 100 of

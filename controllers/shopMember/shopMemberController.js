@@ -1,6 +1,8 @@
 const ShopMember = require("../../model/ShopMember");
 const User = require("../../model/User");
 const { logAudit } = require("../../utils/auditLog");
+const Shop = require("../../model/Shop");
+const { sendEmail } = require("../../utils/mailer");
 
 const MEMBER_ROLES = ["manager", "staff", "viewer"];
 
@@ -15,6 +17,7 @@ const getMembers = async (req, res) => {
       .populate("user", "name email avatar")
       .sort({ createdAt: 1 });
     res.json({
+      pending: shop.pendingStaff || [],
       owner: owner
         ? {
             user: owner,
@@ -46,11 +49,37 @@ const addMember = async (req, res) => {
       return res.status(400).json({ error: "An email address is required." });
     }
 
-    const user = await User.findOne({ email: email.trim().toLowerCase() });
+    const cleanEmail = email.trim().toLowerCase();
+    const user = await User.findOne({ email: cleanEmail });
     if (!user) {
-      return res.status(404).json({
-        error:
-          "No account with that email address. Ask them to sign up first.",
+      // Invite by email: they join automatically on first sign-in.
+      const already = (shop.pendingStaff || []).some(
+        (invite) => invite.email === cleanEmail
+      );
+      if (already) {
+        return res
+          .status(400)
+          .json({ error: "An invitation for this email is already pending." });
+      }
+      await Shop.findByIdAndUpdate(shop._id, {
+        $push: {
+          pendingStaff: { email: cleanEmail, role, invitedBy: req.user._id },
+        },
+      });
+      let emailNote = "They will join automatically when they sign up with this email.";
+      try {
+        const mail = await sendEmail({
+          to: cleanEmail,
+          subject: `You are invited to ${shop.name} on StockSculpt`,
+          text: `Sign up at https://stocksculpt.web.app/register with this email address to join ${shop.name} as ${role}.`,
+        });
+        if (mail.sent) emailNote = "Invitation email sent. " + emailNote;
+      } catch { /* invite still stands without email */ }
+      return res.status(201).json({
+        pending: true,
+        email: cleanEmail,
+        role,
+        message: emailNote,
       });
     }
     if (user._id.toString() === shop.owner.toString()) {
@@ -156,4 +185,17 @@ const removeMember = async (req, res) => {
   }
 };
 
-module.exports = { getMembers, addMember, updateMemberRole, removeMember };
+const cancelPendingInvite = async (req, res) => {
+  try {
+    const email = decodeURIComponent(req.params.email || "").toLowerCase();
+    await Shop.findByIdAndUpdate(req.shop._id, {
+      $pull: { pendingStaff: { email } },
+    });
+    res.json({ message: "Invitation cancelled." });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+module.exports = {
+  cancelPendingInvite, getMembers, addMember, updateMemberRole, removeMember };

@@ -10,6 +10,9 @@ const orderSchema = new mongoose.Schema({
         required: true,
       },
       quantity: { type: Number, required: true },
+      // Price charged for this line at sale time (snapshot), so later
+      // price changes never rewrite historical totals or reports.
+      unitPrice: { type: Number, default: null },
     },
   ],
   totalPrice: { type: Number, required: true },
@@ -45,6 +48,10 @@ const orderSchema = new mongoose.Schema({
   // points at sale time, and the points this order redeemed/earned.
   // totalPrice is the amount actually payable (after the discount).
   loyaltyDiscount: { type: Number, default: 0 },
+  // Bill discount and VAT/tax recorded at sale time (POS).
+  discountAmount: { type: Number, default: 0 },
+  taxAmount: { type: Number, default: 0 },
+  taxRate: { type: Number, default: 0 },
   pointsRedeemed: { type: Number, default: 0 },
   pointsEarned: { type: Number, default: 0 },
   // True while this order's earned points are credited — guards

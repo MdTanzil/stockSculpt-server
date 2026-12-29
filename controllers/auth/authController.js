@@ -2,6 +2,8 @@ const jwt = require("jsonwebtoken");
 const bcrypt = require("bcryptjs");
 
 const User = require("../../model/User");
+const Shop = require("../../model/Shop");
+const ShopMember = require("../../model/ShopMember");
 const { generateTokens } = require("../../utils/generateToken");
 const { verifyFirebaseIdToken } = require("../../utils/firebaseAuth");
 
@@ -48,6 +50,26 @@ const loginUser = async (req, res) => {
       sameSite: "Strict",
       maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
     });
+
+    // Join any shops that invited this email before the account existed.
+    try {
+      const invited = await Shop.find({ "pendingStaff.email": user.email });
+      for (const shop of invited) {
+        const invite = shop.pendingStaff.find((i) => i.email === user.email);
+        if (invite && shop.owner.toString() !== user._id.toString()) {
+          await ShopMember.updateOne(
+            { shop: shop._id, user: user._id },
+            { $setOnInsert: { role: invite.role, invitedBy: invite.invitedBy } },
+            { upsert: true }
+          );
+        }
+        await Shop.findByIdAndUpdate(shop._id, {
+          $pull: { pendingStaff: { email: user.email } },
+        });
+      }
+    } catch (inviteError) {
+      console.error("Pending invite join failed:", inviteError.message);
+    }
 
     console.log("Login successful for user:", user._id);
     return res.json({

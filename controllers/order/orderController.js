@@ -77,8 +77,23 @@ const createOrder = async (req, res) => {
     // order never leaves stock decremented with nothing to show for
     // it. createdBy is set server-side, after the spread, so a client
     // cannot claim another staff member prepared the order.
+    const cleanBody = stripLoyaltyFields(req.body);
+    delete cleanBody.totalPrice;
     const order = new Order({
-      ...stripLoyaltyFields(req.body),
+      ...cleanBody,
+      products: lines.map(({ product, quantity }) => ({
+        product: product._id,
+        quantity,
+        unitPrice: effectivePrice(product),
+      })),
+      totalPrice:
+        Math.round(
+          lines.reduce(
+            (sum, { product, quantity }) =>
+              sum + effectivePrice(product) * quantity,
+            0
+          ) * 100
+        ) / 100,
       shop: shop._id,
       createdBy: req.user._id,
     });
@@ -212,11 +227,38 @@ const updateOrder = async (req, res) => {
     }
     // Cancelled before and after: no stock moves.
 
-    const updated = await Order.findByIdAndUpdate(
-      req.params.id,
-      stripLoyaltyFields(req.body),
-      { new: true }
-    );
+    const updateBody = stripLoyaltyFields(req.body);
+    delete updateBody.totalPrice;
+    if (productsChanged && Array.isArray(updateBody.products)) {
+      const snapshot = new Map(
+        order.products.map((line) => [
+          line.product.toString(),
+          line.unitPrice,
+        ])
+      );
+      const { lines: pricedLines } = await validateOrderLines(
+        updateBody.products,
+        order.shop
+      );
+      if (pricedLines) {
+        updateBody.products = pricedLines.map(({ product, quantity }) => ({
+          product: product._id,
+          quantity,
+          unitPrice:
+            snapshot.get(product._id.toString()) ?? effectivePrice(product),
+        }));
+        updateBody.totalPrice =
+          Math.round(
+            updateBody.products.reduce(
+              (sum, line) => sum + line.unitPrice * line.quantity,
+              0
+            ) * 100
+          ) / 100;
+      }
+    }
+    const updated = await Order.findByIdAndUpdate(req.params.id, updateBody, {
+      new: true,
+    });
     // Loyalty follows the completed state: completing credits the
     // earned points, cancelling a completed order reverses both the
     // earn and any redemption it made.
@@ -334,7 +376,7 @@ const createPOSSale = async (req, res) => {
       return res.status(403).json({ message: "Viewers cannot make sales." });
     }
 
-    const { items, paymentMethod, customerName, customerPhone, pointsToRedeem } =
+    const { items, paymentMethod, customerName, customerPhone, pointsToRedeem, discountAmount } =
       req.body;
     if (!["cash", "card"].includes(paymentMethod)) {
       return res
@@ -381,16 +423,27 @@ const createPOSSale = async (req, res) => {
       redeemedPoints = plan.points;
       loyaltyDiscount = plan.discount;
     }
-    const totalPrice = Math.round((subtotal - loyaltyDiscount) * 100) / 100;
+    const billDiscount = Math.min(
+      Math.max(Number(discountAmount) || 0, 0),
+      Math.max(subtotal - loyaltyDiscount, 0)
+    );
+    const taxRate = Math.max(Number(shop.taxRate) || 0, 0);
+    const taxable = Math.max(subtotal - loyaltyDiscount - billDiscount, 0);
+    const taxAmount = Math.round(taxable * (taxRate / 100) * 100) / 100;
+    const totalPrice = Math.round((taxable + taxAmount) * 100) / 100;
 
     const order = new Order({
       shop: shop._id,
       products: lines.map(({ product, quantity }) => ({
         product: product._id,
         quantity,
+        unitPrice: effectivePrice(product),
       })),
       totalPrice,
       loyaltyDiscount,
+      discountAmount: Math.round(billDiscount * 100) / 100,
+      taxAmount,
+      taxRate,
       pointsRedeemed: redeemedPoints,
       orderStatus: "completed",
       paymentMethod,

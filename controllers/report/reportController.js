@@ -141,7 +141,7 @@ const getSalesByProduct = async (req, res) => {
           const entry = byProduct.get(key) || { unitsSold: 0, revenue: 0 };
           const qty = Number(item.quantity) || 0;
           entry.unitsSold += qty;
-          entry.revenue += qty * effectivePrice(product);
+          entry.revenue += qty * (item.unitPrice ?? effectivePrice(product));
           byProduct.set(key, entry);
         });
       });
@@ -209,7 +209,7 @@ const getSalesByCategory = async (req, res) => {
           if (!entry) return;
           const qty = Number(item.quantity) || 0;
           entry.unitsSold += qty;
-          entry.revenue += qty * effectivePrice(product);
+          entry.revenue += qty * (item.unitPrice ?? effectivePrice(product));
         });
       });
 

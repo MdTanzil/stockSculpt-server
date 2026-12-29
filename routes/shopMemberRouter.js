@@ -4,6 +4,7 @@ const {
   addMember,
   updateMemberRole,
   removeMember,
+  cancelPendingInvite,
 } = require("../controllers/shopMember/shopMemberController");
 const { authenticateUser } = require("../middlewares/authMiddleware");
 const { requirePremium } = require("../middlewares/requirePremium");
@@ -29,6 +30,11 @@ router.put(
   "/:id/members/:memberId",
   requireShopRole("owner"),
   updateMemberRole
+);
+router.delete(
+  "/:id/members/pending/:email",
+  requireShopRole("owner"),
+  cancelPendingInvite
 );
 router.delete(
   "/:id/members/:memberId",

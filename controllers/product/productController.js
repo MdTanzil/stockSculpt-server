@@ -6,6 +6,7 @@ const {
   logAudit,
   describeChanges,
 } = require("../../utils/auditLog");
+const { effectivePrice } = require("../../utils/effectivePrice");
 const {
   parseExpiryDate,
   expiryError,
@@ -537,6 +538,53 @@ const deleteProduct = async (req, res) => {
   }
 };
 
+// Write off expired batches: remove every dated batch whose expiry
+// day has passed, drop stock by those units, and record it in the
+// audit log. Batches expiring today still sell (expiry day itself is
+// not expired, matching the client badge rule).
+const writeOffExpired = async (req, res) => {
+  try {
+    const product = await Product.findById(req.params.id);
+    if (!product) return res.status(404).json({ error: "Product not found" });
+    const todayOnly = new Date().toISOString().slice(0, 10);
+    const batches = product.batches || [];
+    const expired = batches.filter((batch) => {
+      const day = expiryDateOnly(batch.expiryDate);
+      return day && day < todayOnly && Number(batch.quantity) > 0;
+    });
+    if (expired.length === 0) {
+      return res
+        .status(400)
+        .json({ error: "This product has no expired batches to write off." });
+    }
+    const units = expired.reduce(
+      (sum, batch) => sum + (Number(batch.quantity) || 0),
+      0
+    );
+    const value =
+      Math.round(units * effectivePrice(product) * 100) / 100;
+    product.batches = batches.filter((batch) => !expired.includes(batch));
+    product.stock = batchesTotal(product.batches);
+    await product.save();
+    await logAudit({
+      shop: product.shop,
+      actor: req.user._id,
+      action: "product.expired_written_off",
+      entityType: "product",
+      entityId: product._id,
+      entityName: product.name,
+      details: `Wrote off ${units} expired unit${units === 1 ? "" : "s"} from ${expired.length} batch${expired.length === 1 ? "" : "es"} ($${value.toFixed(2)}); stock now ${product.stock}`,
+    });
+    res.json({
+      message: `Wrote off ${units} expired units.`,
+      product,
+      writtenOff: { units, batches: expired.length, value },
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
 module.exports = {
   createProduct,
   importProducts,
@@ -545,4 +593,5 @@ module.exports = {
   deleteProduct,
   getProduct,
   getProductByBarcode,
+  writeOffExpired,
 };

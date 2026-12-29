@@ -89,6 +89,7 @@ via the plan endpoint or a successful payment — create/update strip them.
 | `GET /products/barcode/:code` | 🔒 | Find by barcode in caller's shop |
 | `PUT /products/:id` | Staff+ | Update |
 | `DELETE /products/:id` | Manager+ | Delete |
+| `POST /products/:id/write-off-expired` | Manager+ | Remove expired batches + their stock (audit-logged) |
 
 Optional fields: `barcode` (unique per shop), `discountPrice` (< price),
 `lowStockThreshold` (default 5), `batches` (`[{quantity, expiryDate}]` —

@@ -7,6 +7,7 @@ const {
   deleteProduct,
   getProduct,
   getProductByBarcode,
+  writeOffExpired,
 } = require("../controllers/product/productController");
 const Product = require("../model/Product");
 const { authenticateUser } = require("../middlewares/authMiddleware");
@@ -32,5 +33,12 @@ router.delete(
   requireResourceRole(Product, "manager", "Product"),
   deleteProduct
 ); // Delete product by ID (manager+)
+
+router.post(
+  "/:id/write-off-expired",
+  authenticateUser,
+  requireResourceRole(Product, "manager", "Product"),
+  writeOffExpired
+); // Remove expired batches + their stock (manager+)
 
 module.exports = router;

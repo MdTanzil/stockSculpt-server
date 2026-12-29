@@ -7,10 +7,15 @@ const {
   deleteSubscription,
 } = require("../controllers/subscription/subscriptionController");
 
-router.post("/", createSubscription); // Create subscription
-router.get("/", getSubscriptions); // Get all subscriptions
-router.get("/:id", getSubscriptionById); // Get subscription by ID
-router.put("/:id", updateSubscription); // Update subscription
-router.delete("/:id", deleteSubscription); // Delete subscription
+const { authenticateUser } = require("../middlewares/authMiddleware");
+const { authorizeRoles } = require("../middlewares/roleMiddleware");
+
+// Subscriptions are platform billing records: admin only.
+router.use(authenticateUser, authorizeRoles(["admin"]));
+router.post("/", createSubscription);
+router.get("/", getSubscriptions);
+router.get("/:id", getSubscriptionById);
+router.put("/:id", updateSubscription);
+router.delete("/:id", deleteSubscription);
 
 module.exports = router;

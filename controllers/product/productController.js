@@ -352,7 +352,14 @@ const importProducts = async (req, res) => {
 // Get all products
 const getProducts = async (req, res) => {
   try {
-    const products = await Product.find();
+    // Scoped to the caller's shop; platform admins see everything.
+    let filter = {};
+    if (req.user.role !== "admin") {
+      const { shop } = await findCallerShop(req.user._id);
+      if (!shop) return res.json([]);
+      filter = { shop: shop._id };
+    }
+    const products = await Product.find(filter);
     res.json(products);
   } catch (error) {
     res.status(500).json({ error: error.message });

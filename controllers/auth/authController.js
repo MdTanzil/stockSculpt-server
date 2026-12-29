@@ -3,10 +3,11 @@ const bcrypt = require("bcryptjs");
 
 const User = require("../../model/User");
 const { generateTokens } = require("../../utils/generateToken");
+const { verifyFirebaseIdToken } = require("../../utils/firebaseAuth");
 
 const loginUser = async (req, res) => {
   try {
-    const { email, password, provider } = req.body;
+    const { email, password, provider, idToken } = req.body;
     console.log("Login request for email:", email);
 
     // Optimized database query
@@ -18,7 +19,16 @@ const loginUser = async (req, res) => {
       return res.status(401).json({ message: "No user found" });
     }
 
-    if (!provider) {
+    if (provider) {
+      // Social/Firebase sign-in must prove identity with a Firebase ID
+      // token; an email alone is never enough to mint a session.
+      const verified = await verifyFirebaseIdToken(idToken);
+      if (!verified || verified.email !== String(email || "").toLowerCase()) {
+        return res
+          .status(401)
+          .json({ message: "Identity verification failed. Please sign in again." });
+      }
+    } else {
       console.time("Password Comparison");
       const isPasswordMatch = await bcrypt.compare(password, user.password);
       console.timeEnd("Password Comparison");

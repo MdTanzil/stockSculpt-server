@@ -118,7 +118,13 @@ const createOrder = async (req, res) => {
 // Get all orders
 const getOrders = async (req, res) => {
   try {
-    const orders = await Order.find()
+    let filter = {};
+    if (req.user.role !== "admin") {
+      const { shop } = await findCallerShop(req.user._id);
+      if (!shop) return res.json([]);
+      filter = { shop: shop._id };
+    }
+    const orders = await Order.find(filter)
       .populate("shop")
       .populate("products.product")
       .populate("createdBy", "name email");

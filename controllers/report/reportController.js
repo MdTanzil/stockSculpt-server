@@ -1,5 +1,6 @@
 const Order = require("../../model/Order");
 const Product = require("../../model/Product");
+const Expense = require("../../model/Expense");
 const { effectivePrice } = require("../../utils/effectivePrice");
 const { isLowStock } = require("../../utils/lowStock");
 const { findCallerShop } = require("../../utils/shopAccess");
@@ -63,10 +64,15 @@ const getSummary = async (req, res) => {
     const { shop } = await findCallerShop(req.user._id);
     if (!shop) return res.json(emptySummary);
 
-    const [orders, products] = await Promise.all([
+    const [orders, products, expenses] = await Promise.all([
       Order.find({ shop: shop._id }).populate("products.product"),
       Product.find({ shop: shop._id }),
+      Expense.find({ shop: shop._id }),
     ]);
+    const totalExpenses = round2(
+      expenses.filter((e) => inRange(e.date, from, to))
+        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0)
+    );
 
     const ranged = orders.filter((o) => inRange(o.createdAt, from, to));
     const completed = ranged.filter((o) => o.orderStatus === "completed");
@@ -103,6 +109,8 @@ const getSummary = async (req, res) => {
       totalProducts: products.length,
       totalStockValue,
       lowStockCount: products.filter((p) => isLowStock(p)).length,
+      totalExpenses,
+      netProfit: round2(totalRevenue - totalExpenses),
     });
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -159,6 +167,8 @@ const getSalesByProduct = async (req, res) => {
           price: effectivePrice(p),
           unitsSold: entry.unitsSold,
           revenue: round2(entry.revenue),
+          costPrice: p.costPrice ?? null,
+          profit: p.costPrice == null ? null : round2(entry.revenue - entry.unitsSold * p.costPrice),
         };
       })
       .sort((a, b) => b.revenue - a.revenue || b.unitsSold - a.unitsSold);

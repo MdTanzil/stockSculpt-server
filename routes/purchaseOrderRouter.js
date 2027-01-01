@@ -6,6 +6,7 @@ const {
   updatePurchaseOrder,
   receivePurchaseOrder,
   deletePurchaseOrder,
+  recordPayment,
 } = require("../controllers/purchaseOrder/purchaseOrderController");
 const PurchaseOrder = require("../model/PurchaseOrder");
 const { authenticateUser } = require("../middlewares/authMiddleware");
@@ -33,6 +34,11 @@ router.post(
   requireResourceRole(PurchaseOrder, "staff", "Purchase order"),
   receivePurchaseOrder
 ); // Receive an ordered purchase order (adds stock, staff+)
+router.patch(
+  "/:id/payment",
+  requireResourceRole(PurchaseOrder, "staff", "Purchase order"),
+  recordPayment
+);
 router.delete(
   "/:id",
   requireResourceRole(PurchaseOrder, "manager", "Purchase order"),

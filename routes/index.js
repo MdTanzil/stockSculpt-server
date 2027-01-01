@@ -13,6 +13,7 @@ const adminRouter = require("./adminRouter");
 const paymentRouter = require("./paymentRouter");
 const planRouter = require("./planRouter");
 const utilityRouter = require("./utilityRouter");
+const expenseRouter = require("./expenseRouter");
 
 // Add routes to the router
 router.use("/users", userRouter);
@@ -29,5 +30,6 @@ router.use("/admin", adminRouter);
 router.use(paymentRouter);
 router.use("/plans", planRouter);
 router.use(utilityRouter);
+router.use("/expenses", expenseRouter);
 
 module.exports = router;

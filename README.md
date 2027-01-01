@@ -92,6 +92,8 @@ via the plan endpoint or a successful payment — create/update strip them.
 | `POST /products/:id/write-off-expired` | Manager+ | Remove expired batches + their stock (audit-logged) |
 | `POST /send-email` | Admin | Notice email via Resend (needs `RESEND_API_KEY`) |
 | `POST /upload/image` | Signed-in | Image upload proxy (needs `IMGBB_API_KEY`) |
+| `GET/POST /expenses`, `PUT/DELETE /expenses/:id` | Staff+ / manager+ delete | Shop expense tracking |
+| `PATCH /purchase-orders/:id/payment` | Staff+ | Record supplier payment (due tracking) |
 
 Optional fields: `barcode` (unique per shop), `discountPrice` (< price),
 `lowStockThreshold` (default 5), `batches` (`[{quantity, expiryDate}]` —

@@ -13,6 +13,8 @@ const productSchema = new mongoose.Schema({
   // regular price (validated in the controller); clear it by sending
   // an empty string or null.
   discountPrice: { type: Number, min: 0 },
+  // Optional buying cost per unit, for margin/profit reporting.
+  costPrice: { type: Number, min: 0 },
   stock: { type: Number, required: true },
   // Stock at or below this number counts as "low stock" for this
   // product (banner, table badge, filter, reports). 5 when unset, so

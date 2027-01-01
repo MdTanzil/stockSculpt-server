@@ -25,6 +25,8 @@ const purchaseOrderSchema = new mongoose.Schema({
     },
   ],
   totalCost: { type: Number, required: true },
+  // Amount paid to the supplier so far; due = totalCost - paidAmount.
+  paidAmount: { type: Number, min: 0, default: 0 },
   status: {
     type: String,
     enum: ["draft", "ordered", "received", "canceled"],

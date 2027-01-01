@@ -58,8 +58,19 @@ const getSuppliers = async (req, res) => {
     if (!shop) return res.json([]);
     const suppliers = await Supplier.find({ shop: shop._id }).sort({
       createdAt: -1,
-    });
-    res.json(suppliers);
+    }).lean();
+    const pos = await PurchaseOrder.find({
+      shop: shop._id, status: { $ne: "canceled" },
+    }).select("supplier totalCost paidAmount");
+    const due = new Map();
+    for (const po of pos) {
+      const key = po.supplier.toString();
+      due.set(key, (due.get(key) || 0) + Math.max((po.totalCost || 0) - (po.paidAmount || 0), 0));
+    }
+    res.json(suppliers.map((sup) => ({
+      ...sup,
+      totalDue: Math.round((due.get(sup._id.toString()) || 0) * 100) / 100,
+    })));
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

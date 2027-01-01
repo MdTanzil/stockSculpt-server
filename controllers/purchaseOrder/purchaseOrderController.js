@@ -82,6 +82,7 @@ const createPurchaseOrder = async (req, res) => {
     );
 
     const purchaseOrder = new PurchaseOrder({
+      paidAmount: Math.min(Math.max(Number(req.body.paidAmount) || 0, 0), totalCost),
       shop: shop._id,
       supplier: supplier._id,
       items: cleanItems,
@@ -320,7 +321,26 @@ const deletePurchaseOrder = async (req, res) => {
   }
 };
 
+// Record payment to the supplier (works after receiving too).
+const recordPayment = async (req, res) => {
+  try {
+    const order = await PurchaseOrder.findById(req.params.id);
+    if (!order) return res.status(404).json({ error: "Purchase order not found" });
+    const paid = Number(req.body.paidAmount);
+    if (!Number.isFinite(paid) || paid < 0)
+      return res.status(400).json({ error: "Paid amount must be 0 or more." });
+    order.paidAmount = Math.min(Math.round(paid * 100) / 100, order.totalCost);
+    await order.save();
+    await logAudit({ shop: order.shop, actor: req.user._id,
+      action: "purchase_order.payment", entityType: "purchase_order",
+      entityId: order._id, entityName: orderNumber(order._id),
+      details: `Paid $${order.paidAmount} of $${order.totalCost}` });
+    res.json(await populateOrder(PurchaseOrder.findById(order._id)));
+  } catch (e) { res.status(400).json({ error: e.message }); }
+};
+
 module.exports = {
+  recordPayment,
   createPurchaseOrder,
   getPurchaseOrders,
   getPurchaseOrder,
